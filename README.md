@@ -5,25 +5,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CS Recorder</title>
 <style>
-  body { font-family: Arial, sans-serif; font-size: 14px; max-width: 420px; margin: 16px auto; padding: 0 16px; }
-  select, button { width: 100%; padding: 9px; margin-top: 8px; font: inherit; }
-  #status { margin-top: 12px; font-weight: bold; }
-  a { display: block; margin-top: 6px; }
+  :root { --ink:#14213d; --muted:#5b6478; --line:#dfe3ec; --brand:#3050d8; --soft:#eef1fd; --rec:#d92d3a; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, "Segoe UI", Arial, sans-serif; font-size: 14px; color: var(--ink); background: #f4f6fb; margin: 0; padding: 16px; }
+  main { max-width: 420px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 0 0 2px; }
+  .sub { color: var(--muted); margin: 0 0 14px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  h2 { font-size: 13px; margin: 0 0 8px; }
+  .mode { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 8px; cursor: pointer; }
+  .mode:has(input:checked) { border-color: var(--brand); background: var(--soft); }
+  .mode small { display: block; color: var(--muted); }
+  input { accent-color: var(--brand); }
+  .consent { display: flex; gap: 10px; cursor: pointer; }
+  .live { text-align: center; }
+  #time { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  #status { color: var(--muted); min-height: 20px; margin-bottom: 10px; }
+  .recording #status { color: var(--rec); font-weight: 600; }
+  .recording #status::before { content: "\25CF  "; }
+  .buttons { display: flex; gap: 8px; }
+  button { flex: 1; padding: 12px; border: 0; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  #start { background: var(--brand); color: #fff; }
+  #stop { background: var(--rec); color: #fff; }
+  #start:disabled, #stop:disabled { background: #e6e8ee; color: #98a0b0; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
+  #files a { display: block; padding: 10px; margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; color: var(--brand); text-decoration: none; background: #fff; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
-  <label>Call type
-    <select id="mode">
-      <option value="tab">Meeting in a Chrome tab</option>
-      <option value="system">Desktop app (share screen + system audio)</option>
-      <option value="mic">Phone on speaker (mic only)</option>
-    </select>
-  </label>
-  <label><input id="consent" type="checkbox"> Everyone agreed to be recorded</label>
-  <button id="start">Start recording</button>
-  <button id="stop" disabled>Stop</button>
-  <div id="status">Not recording</div>
+<main>
+  <h1>Meeting recorder</h1>
+  <p class="sub">Client Servicing Command Centre</p>
+
+  <div class="card" id="modes">
+    <h2>1. Where is the call?</h2>
+    <label class="mode"><input type="radio" name="mode" value="tab" checked><span>Chrome tab<small>Meet, Teams or Zoom in the browser</small></span></label>
+    <label class="mode"><input type="radio" name="mode" value="system"><span>Desktop app<small>Share your screen with system audio</small></span></label>
+    <label class="mode"><input type="radio" name="mode" value="mic"><span>Phone<small>Put it on speaker; records your mic</small></span></label>
+  </div>
+
+  <div class="card">
+    <h2>2. Get consent</h2>
+    <label class="consent"><input id="consent" type="checkbox"><span>Everyone on the call agreed to be recorded and processed by an AI tool</span></label>
+  </div>
+
+  <div class="card live" id="live">
+    <div id="time">00:00</div>
+    <div id="status" role="status">Ready to record</div>
+    <div class="buttons">
+      <button id="start">Start recording</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </div>
+
   <div id="files"></div>
+</main>
 
 <script>
   var PART_MS = 10 * 60 * 1000;
@@ -49,6 +85,24 @@
       }
     }
     streams.push(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } }));
+  }
+
+  var clock;
+  function startClock() {
+    var began = Date.now();
+    $('time').textContent = '00:00';
+    $('live').classList.add('recording');
+    document.querySelectorAll('#modes input, #consent').forEach(function (i) { i.disabled = true; });
+    clock = setInterval(function () {
+      var sec = Math.floor((Date.now() - began) / 1000);
+      $('time').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    }, 500);
+  }
+
+  function stopClock() {
+    clearInterval(clock);
+    $('live').classList.remove('recording');
+    document.querySelectorAll('#modes input, #consent').forEach(function (i) { i.disabled = false; });
   }
 
   function release() {
@@ -86,6 +140,7 @@
   function stop() {
     if (!running) return;
     running = false;
+    stopClock();
     recorder.stop();
     $('start').disabled = false;
     $('stop').disabled = true;
@@ -96,7 +151,7 @@
     if (!$('consent').checked) { $('status').textContent = 'Get consent first, then tick the box.'; return; }
     $('start').disabled = true;
     try {
-      await getStreams($('mode').value);
+      await getStreams(document.querySelector('input[name=mode]:checked').value);
       ctx = new AudioContext();
       var out = ctx.createMediaStreamDestination();
       streams.forEach(function (s) {
@@ -106,6 +161,7 @@
       count = 0;
       running = true;
       $('stop').disabled = false;
+      startClock();
       recordPart(out.stream);
       // If screen sharing is ended from Chrome's bar, finish cleanly
       streams.forEach(function (s) { s.getTracks()[0].onended = stop; });
